@@ -1,55 +1,88 @@
-import time
+def tire_grip(slip):
+    if slip <= 0.15:
+        return slip / 0.15
+    else:
+        return max(0.70, 1.0 - 0.30 * ((slip - 0.15) / 0.85))
 
 
 def run_simulation(use_abs=False):
-  # Bike and wheel setup
-  bike_speed = 9.0  # Bike speed in meters per second (~20 mph)
-  wheel_speed = 9.0  # Wheel spinning speed in m/s
-  road_grip = 0.35  # Slippery wet road (dry road is ~0.8)
-  time_step = 0.05  # Check sensors every 0.05 seconds
-  total_time = 0.0
-  distance = 0.0
+    bike_speed = 9.0
+    wheel_speed = 9.0
+    road_grip = 0.35
+    time_step = 0.05
 
-  mode_name = "SMART ABS / EBS" if use_abs else "NORMAL BRAKE (NO ABS)"
-  print(f"\n--- STARTING TEST: {mode_name} ---")
+    total_time = 0.0
+    distance = 0.0
 
-  while bike_speed > 0.1 and total_time < 6.0:
-    # 1. Calculate "Slip" (0.0 = perfect grip, 1.0 = total skid)
-    slip = (bike_speed - wheel_speed) / max(bike_speed, 0.1)
+    max_slip = 0.0
+    skid_time = 0.0
 
-    # 2. Decide how hard to squeeze the electric brake
-    brake_power = 1.0  # Full brake by default
-    if use_abs and slip > 0.18:
-      # ABS rule: If wheel is slipping more than 18%, ease off the brake!
-      brake_power = 0.1
+    mode_name = "GRIPSENSE" if use_abs else "NORMAL BRAKES"
+    print(f"\n--- {mode_name} ---")
 
-    # 3. Physics: Update wheel spin and bike speed
-    # Tire grip tries to keep the wheel spinning with the road
-    grip_force = road_grip * 9.81
-    if slip > 0.25:
-      # Skidding tires lose half their stopping grip!
-      grip_force *= 0.5
+    while bike_speed > 0.1 and total_time < 6.0:
+        slip = (bike_speed - wheel_speed) / max(bike_speed, 0.1)
 
-    # Brake slows down the wheel; road grip slows down the bike
-    wheel_decel = (brake_power * 14.0) - grip_force
-    wheel_speed = max(0.0, wheel_speed - (wheel_decel * time_step))
-    bike_speed = max(0.0, bike_speed - (grip_force * time_step))
+        brake_power = 1.0
 
-    distance += bike_speed * time_step
-    total_time += time_step
+        if use_abs:
+            if slip > 0.20:
+                brake_power = 0.25
+            elif slip > 0.15:
+                brake_power = 0.60
 
-    # Print status every 0.25 seconds
-    if round(total_time * 100) % 25 == 0:
-      status = "SKIDDING!" if slip > 0.25 else "Gripping"
-      print(
-          f"Time: {total_time:.2f}s | Bike: {bike_speed:.1f} m/s | Wheel:"
-          f" {wheel_speed:.1f} m/s | {status}"
-      )
+        grip_force = road_grip * 9.81 * tire_grip(slip)
 
-  print(f"RESULT: Stopped in {total_time:.2f} seconds ({distance:.1f} meters)")
+        wheel_decel = (brake_power * 14.0) - grip_force
+
+        wheel_speed = max(
+            0.0,
+            wheel_speed - wheel_decel * time_step
+        )
+
+        bike_speed = max(
+            0.0,
+            bike_speed - grip_force * time_step
+        )
+
+        distance += bike_speed * time_step
+        total_time += time_step
+
+        current_slip = (
+            bike_speed - wheel_speed
+        ) / max(bike_speed, 0.1)
+
+        # Ignore slip once bike is almost stopped
+        if bike_speed > 1.0:
+            max_slip = max(max_slip, current_slip)
+
+            if current_slip > 0.25:
+                skid_time += time_step
+
+    print(f"Stopping time: {total_time:.2f} s")
+    print(f"Stopping distance: {distance:.1f} m")
+    print(f"Maximum slip: {max_slip:.0%}")
+    print(f"Time skidding: {skid_time:.2f} s")
+
+    return {
+        "time": total_time,
+        "distance": distance,
+        "max_slip": max_slip,
+        "skid_time": skid_time,
+    }
 
 
-# Run both tests back-to-back to compare!
-run_simulation(use_abs=False)
-run_simulation(use_abs=True)
+normal = run_simulation(False)
+gripsense = run_simulation(True)
 
+print("\n--- COMPARISON ---")
+
+print(
+    f"Distance improvement: "
+    f"{normal['distance'] - gripsense['distance']:.1f} m"
+)
+
+print(
+    f"Skid-time improvement: "
+    f"{normal['skid_time'] - gripsense['skid_time']:.2f} s"
+)
